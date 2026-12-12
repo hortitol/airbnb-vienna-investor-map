@@ -1,0 +1,152 @@
+---
+title: "Anàlisi de Correspondències Textuals (CA)"
+author: "Airbnb Viena - G7"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+# Configuració neta de les llibreries
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+library(FactoMineR)
+library(factoextra)
+library(tm)
+library(textstem)
+
+```
+
+## 1. Càrrega de Dades i Matriu Document-Terme (DTM)
+
+Llegim el fitxer de ressenyes netes, creem el corpus en anglès i construïm la taula de contingència descartant paraules que surten en menys de 5 documents.
+
+```{r processament_text}
+# 1. Carregar dades reals
+reviews_clean <- read.csv("reviews_cleaned_def.csv", stringsAsFactors = FALSE)
+
+# 2. Crear Corpus
+reviews_corpus <- VCorpus(
+  VectorSource(reviews_clean$combined_review),
+  readerControl = list(reader = readPlain, language = "en")
+)
+
+# 3. Crear Matriu Document-Terme (DTM)
+dtm_raw <- DocumentTermMatrix(
+  reviews_corpus,
+  control = list(bounds = list(global = c(5, Inf)))
+)
+
+# 4. Crear matriu densa per a FactoMineR i assignar noms de files
+reviews_xtab <- as.matrix(dtm_raw)
+rownames(reviews_xtab) <- reviews_clean$listing_id
+
+# Vista prèvia de les dimensions i de la matriu
+dim(reviews_xtab)
+reviews_xtab[seq_len(min(5, nrow(reviews_xtab))), seq_len(min(5, ncol(reviews_xtab)))]
+
+```
+
+---
+
+## 2. Execució de l'Anàlisi de Correspondències (CA)
+
+Executem l'algorisme de FactoMineR per calcular les dimensions.
+
+```{r execucio_ca}
+res.ca <- CA(reviews_xtab, graph = FALSE)
+res.ca
+
+```
+
+### 2.1. Valors Propis (Eigenvalues)
+
+Comprovem la inèrcia (variabilitat) que explica cada eix o dimensió.
+
+```{r valors_propis}
+# Valors propis numèrics
+res.ca$eig
+
+# Gràfic de sedimentació (Scree plot)
+fviz_screeplot(res.ca, addlabels = TRUE, ylim = c(0, 50))
+
+```
+
+---
+
+## 3. Anàlisi de les Files (Allotjaments)
+
+Estudiem el comportament de les files (els allotjaments), les seves contribucions als eixos i els seus mapes factorials.
+
+```{r analisi_files}
+# Extraure dades de les files
+row <- get_ca_row(res.ca)
+row
+
+# Gràfics de contribució de les files als eixos
+fviz_contrib(res.ca, choice = "row", axes = 1, top = 20)
+fviz_contrib(res.ca, choice = "row", axes = 2, top = 20)
+fviz_contrib(res.ca, choice = "row", axes = 1:2, top = 20)
+
+# Mapes factorials de les files (sense veure les paraules)
+plot.CA(res.ca, invisible = "col", axes = c(1:2))
+plot.CA(res.ca, invisible = "col", autoLab = "yes", axes = c(1:2))
+
+```
+
+---
+
+## 4. Anàlisi de les Columnes (Paraules)
+
+Estudiem quines paraules tenen més pes en l'anàlisi i el seu posicionament en diferents eixos.
+
+```{r analisi_columnes}
+# Extraure dades de les columnes (paraules)
+col <- get_ca_col(res.ca)
+col
+
+# Gràfics de contribució de les columnes
+fviz_contrib(res.ca, choice = "col", axes = 1, top = 20)
+fviz_contrib(res.ca, choice = "col", axes = 2, top = 20)
+fviz_contrib(res.ca, choice = "col", axes = 1:2, top = 20)
+
+# Mapes factorials de les paraules (Eixos 1-2 i Eixos 3-4)
+plot.CA(res.ca, invisible = "row", axes = c(1:2))
+plot.CA(res.ca, invisible = "row", autoLab = "yes", axes = c(1:2))
+plot.CA(res.ca, invisible = "col", axes = c(3,4))
+
+```
+
+---
+
+## 5. Gràfic Conjunt (Biplot)
+
+Visualitzem la relació simultània entre els 20 allotjaments i les 20 paraules que més contribueixen a la variabilitat dels eixos 1 i 2.
+
+```{r biplot}
+plot.CA(
+  res.ca,
+  autoLab = "no",
+  selectRow = "contrib 20",
+  selectCol = "contrib 20",
+  axes = c(1,2)
+)
+
+```
+
+---
+
+## 6. Extracció dels Textos Originals (Top Contributors)
+
+Per acabar, busquem quins són els allotjaments concrets que més estan definint la Dimensió 1 i la Dimensió 2, i en llegim les ressenyes originals per entendre el motiu estadístic.
+
+```{r extreure_textos}
+# Top 5 allotjaments que més contribueixen a la Dimensió 1
+top_dim1 <- names(sort(res.ca$row$contrib[,1], decreasing = TRUE)[1:5])
+
+# Top 5 allotjaments que més contribueixen a la Dimensió 2
+top_dim2 <- names(sort(res.ca$row$contrib[,2], decreasing = TRUE)[1:5])
+
+# Mostrar les ressenyes originals d'aquests top allotjaments
+reviews_clean[reviews_clean$listing_id %in% as.numeric(top_dim1), c("listing_id", "combined_review")]
+reviews_clean[reviews_clean$listing_id %in% as.numeric(top_dim2), c("listing_id", "combined_review")]
+
+```
